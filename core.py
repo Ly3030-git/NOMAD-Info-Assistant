@@ -15,7 +15,12 @@ import urllib.parse
 import urllib.error
 import threading
 import secrets
+import tempfile
+
+import recommender
+import opportunities
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(BASE, "data")
@@ -50,7 +55,18 @@ def space_root():
 def _sp(name):
     return os.path.join(space_root(), name)
 
+_SPACE_LOCK = threading.Lock()
+
+
 def ensure_space(sid):
+    # 首屏会并发读取统计、来源和列表，首次初始化只执行一次。
+    if os.path.exists(_sp(".initialized")):
+        return
+    with _SPACE_LOCK:
+        _init_space(sid)
+
+
+def _init_space(sid):
     """首次访问某空间时初始化：默认人设/来源（各自独立），公开信息快照作为起步。"""
     sid = safe_sid(sid)
     if not sid or sid == "owner":
@@ -60,23 +76,26 @@ def ensure_space(sid):
     marker = os.path.join(d, ".initialized")
     if os.path.exists(marker):
         return
-    try:
-        save_json(os.path.join(d, "persona.json"), DEFAULT_PERSONA)
-        save_json(os.path.join(d, "sources.json"), DEFAULT_SOURCES)
-        # 公开抓取信息复制主空间快照，让新空间打开即有内容；之后各自抓取互不影响
+    for filename, default in (("persona.json", DEFAULT_PERSONA), ("sources.json", DEFAULT_SOURCES)):
+        path = os.path.join(d, filename)
+        if not os.path.exists(path):
+            save_json(path, default)
+    if not any(os.path.exists(os.path.join(d, f)) for f in ("items.db", "items.json")):
         seed = seed_items_from_owner()
         if seed:
             save_items(seed)
-        with open(marker, "w", encoding="utf-8") as f:
-            f.write("1")
-    except Exception:
-        pass
+    with open(marker, "w", encoding="utf-8") as f:
+        f.write("1")
+
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " \
      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 DEFAULT_PERSONA = {
-    "school": "示例大学",  # 示例占位，请在「我的 · 人设」中改成你自己的学校/关注方向
+    "smart": True,
+    "learn_opens": False,
+    "goals": [],
+    "school": "",  # 示例占位，请在「我的 · 人设」中改成你自己的学校/关注方向
     "major": "",
     "grade": "",
     "care": [],      # 关心的关键词
@@ -148,10 +167,10 @@ def load_json(path, default):
 
 
 def save_json(path, obj):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path), encoding="utf-8",
+                                     delete=False) as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    os.replace(f.name, path)
 
 
 def get_persona():
@@ -159,6 +178,10 @@ def get_persona():
 
 
 def save_persona(p):
+    p = dict(p)
+    p["goals"] = opportunities.terms(p.get("goals"))
+    for key in ("care", "ignore"):
+        p[key] = _terms(p.get(key))
     save_json(_sp("persona.json"), p)
     return p
 
@@ -213,7 +236,7 @@ def _row_to_item(row):
     return d
 
 
-def _upsert(conn, item):
+def _upsert(conn, item, *, insert_only=False):
     """按 id 插入或替换一条；attachments 序列化为 JSON 文本。"""
     vals = []
     for f in ITEM_FIELDS:
@@ -227,7 +250,8 @@ def _upsert(conn, item):
         vals.append(v)
     cols = ",".join(ITEM_FIELDS)
     ph = ",".join("?" for _ in ITEM_FIELDS)
-    conn.execute("INSERT OR REPLACE INTO items(%s) VALUES(%s)" % (cols, ph), vals)
+    operation = "IGNORE" if insert_only else "REPLACE"
+    conn.execute("INSERT OR %s INTO items(%s) VALUES(%s)" % (operation, cols, ph), vals)
 
 
 def _ensure_db():
@@ -253,7 +277,22 @@ def _ensure_db():
                     saved INTEGER DEFAULT 0, saved_at TEXT DEFAULT ''
                 )
             """)
+            # 按空间单独存放，避免更新文章、导出或初始化其他空间时复制阅读记录。
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS recommendation_feedback(
+                    item_id TEXT PRIMARY KEY,
+                    interest INTEGER NOT NULL DEFAULT 0 CHECK(interest IN (-1,0,1)),
+                    opened INTEGER NOT NULL DEFAULT 0 CHECK(opened IN (0,1))
+                )
+            """)
             # 新字段兼容：老库若已存在但缺列，逐列补齐
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS opportunities(
+                    item_id TEXT PRIMARY KEY,
+                    tracked INTEGER NOT NULL DEFAULT 0 CHECK(tracked IN (0,1)),
+                    done INTEGER NOT NULL DEFAULT 0 CHECK(done BETWEEN 0 AND 7)
+                )
+            """)
             have = {r[1] for r in conn.execute("PRAGMA table_info(items)")}
             for col, decl in (
                 ("content", "TEXT DEFAULT ''"),
@@ -309,6 +348,15 @@ def save_items(items):
 
 
 def seed_items_from_owner():
+    """只复制公开来源，排除主空间的手记、私有来源、收藏、入库、翻译和批注。"""
+    public_ids = {s["id"] for s in DEFAULT_SOURCES}
+    fields = ("id", "source_id", "source_name", "title", "date", "url", "summary",
+              "attachments", "first_seen", "fetched_at", "always_recommend")
+    return [{k: it[k] for k in fields if k in it}
+            for it in _owner_snapshot() if it.get("source_id") in public_ids]
+
+
+def _owner_snapshot():
     """初始化新空间：复制主空间条目作为起步内容（直接读 DATA，不受当前 sid 影响）。"""
     p = os.path.join(DATA, "items.db")
     if os.path.exists(p):
@@ -345,7 +393,8 @@ def update_item_field(item_id, updates):
                 vals.append(datetime.now().strftime("%Y-%m-%d %H:%M:%S") if v else "")
         vals.append(item_id)
         with conn:
-            conn.execute("UPDATE items SET %s WHERE id=?" % ",".join(sets), vals)
+            if not conn.execute("UPDATE items SET %s WHERE id=?" % ",".join(sets), vals).rowcount:
+                return {"ok": False, "error": "条目已不存在"}
         return {"ok": True}
     finally:
         conn.close()
@@ -398,19 +447,23 @@ def add_note(title, content="", source_name="我的记录", date="", url=""):
         conn.close()
 
 
-def update_note(item_id, title, content):
+def update_note(item_id, title, content, source_name=None, date=None):
     """编辑手动条目（仅允许 source_id='manual'），同步更新 title/summary/content。"""
     conn = _db()
     try:
-        row = conn.execute("SELECT source_id FROM items WHERE id=?", (item_id,)).fetchone()
+        row = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
         if not row or row["source_id"] != "manual":
             return {"ok": False, "error": "not a manual note"}
         title = (title or "").strip()
         content = (content or "").strip()
+        if not title and not content:
+            return {"ok": False, "error": "请填写标题或正文"}
         with conn:
             conn.execute(
-                "UPDATE items SET title=?, summary=?, content=? WHERE id=?",
-                (title or content[:60], content[:400], content, item_id))
+                "UPDATE items SET title=?, summary=?, content=?, source_name=?, date=?, zh='' WHERE id=?",
+                (title or content[:60], content[:400], content,
+                 row["source_name"] if source_name is None else (source_name.strip()[:60] or "我的记录"),
+                 row["date"] if date is None else (date.strip() or datetime.now().strftime("%Y-%m-%d")), item_id))
         return {"ok": True}
     finally:
         conn.close()
@@ -533,7 +586,6 @@ def get_or_create_ask_key():
     if os.path.exists(ASK_KEY_PATH):
         with open(ASK_KEY_PATH, "r", encoding="utf-8") as f:
             return f.read().strip()
-    import secrets
     key = secrets.token_hex(16)
     with open(ASK_KEY_PATH, "w", encoding="utf-8") as f:
         f.write(key)
@@ -554,6 +606,9 @@ def remove_ask_result(rid):
 # ---------- 网络抓取 ----------
 def fetch_url(url, timeout=15, retries=2):
     """抓取网页文本：超时重试 + 递增退避；编码按 utf-8 → gb18030 → gbk 尝试。"""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("仅支持 HTTP 和 HTTPS 网址")
     headers = {
         "User-Agent": UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -894,7 +949,9 @@ def parse_feed(page_html, page_url, source):
     root = ET.fromstring(page_html.encode("utf-8") if isinstance(page_html, str) else page_html)
     tag = root.tag.lower()
     if tag.endswith("rss") or (root.find("channel") is not None):
-        channel = root.find("channel") or root
+        channel = root.find("channel")
+        if channel is None:
+            channel = root
         nodes = channel.findall("item")
     else:  # Atom
         ns = "{http://www.w3.org/2005/Atom}"
@@ -907,7 +964,7 @@ def parse_feed(page_html, page_url, source):
             el = n.find(name)
             if el is None:
                 # Atom 带命名空间
-                el = next((c for c in list(n) if c.tag.lower().endswith(name)), None)
+                el = next((c for c in n if c.tag.rsplit("}", 1)[-1].lower() == name.lower()), None)
             return html.unescape((el.text or "").strip()) if el is not None else ""
 
         title = txt("title")
@@ -924,12 +981,18 @@ def parse_feed(page_html, page_url, source):
         if full in seen:
             continue
         seen.add(full)
-        dm = DATE_RE.search(date or "")
         norm_date = ""
-        if dm:
-            y, mo, d = dm.group(1), int(dm.group(2)), int(dm.group(3))
-            if 1 <= mo <= 12 and 1 <= d <= 31:
-                norm_date = "%s-%02d-%02d" % (y, mo, d)
+        if date:
+            # 先读 RSS 邮件日期，避免把年份后面的小时数误认成月日。
+            try:
+                norm_date = parsedate_to_datetime(date).date().isoformat()
+            except (ValueError, TypeError, OverflowError):
+                dm = DATE_RE.search(date)
+                if dm:
+                    try:
+                        norm_date = datetime(*map(int, dm.groups())).date().isoformat()
+                    except ValueError:
+                        pass
         it = _mk_item(source, full, title, date=norm_date, summary=strip_tags(desc)[:400])
         items.append(it)
     return items, None
@@ -1018,28 +1081,79 @@ def enrich_detail(item):
 # ---------- 人设筛选 ----------
 def _terms(text):
     """把中文关键词串按常见分隔符切开。"""
-    parts = re.split(r"[,，;；、\s/|]+", text or "")
-    return [p.strip() for p in parts if p.strip()]
+    if isinstance(text, (list, tuple)):
+        text = ",".join(map(str, text))
+    parts = re.split(r"[,，;；、\s/|]+", str(text or ""))
+    return list(dict.fromkeys(p.strip() for p in parts if p.strip()))
 
 
-def classify(item, persona):
+def _feedback():
+    conn = _db()
+    try:
+        return {row["item_id"]: (row["interest"], bool(row["opened"]))
+                for row in conn.execute("SELECT * FROM recommendation_feedback")}
+    finally:
+        conn.close()
+
+
+def record_feedback(item_id, action):
+    """喜欢和不感兴趣互斥。打开只记一个标志，不保留次数和时间。"""
+    choices = {"like": 1, "dislike": -1, "neutral": 0}
+    if not isinstance(action, str) or action not in (*choices, "open"):
+        return {"ok": False, "error": "操作无效"}
+    if action == "open":
+        settings = get_persona()
+        if not settings.get("smart", True) or not settings.get("learn_opens"):
+            return {"ok": True, "recorded": False}
+    conn = _db()
+    try:
+        with conn:
+            row = conn.execute("SELECT source_id FROM items WHERE id=?", (item_id,)).fetchone()
+            if not row or row["source_id"] == "manual":
+                return {"ok": False, "error": "该条目不参与推荐学习"}
+            conn.execute("INSERT OR IGNORE INTO recommendation_feedback(item_id) VALUES (?)", (item_id,))
+            if action == "open":
+                conn.execute("UPDATE recommendation_feedback SET opened=1 WHERE item_id=?", (item_id,))
+            else:
+                conn.execute("UPDATE recommendation_feedback SET interest=? WHERE item_id=?",
+                             (choices[action], item_id))
+                conn.execute("DELETE FROM recommendation_feedback WHERE item_id=? AND opened=0 AND interest=0",
+                             (item_id,))
+        return {"ok": True, "recorded": True}
+    finally:
+        conn.close()
+
+
+def clear_feedback():
+    conn = _db()
+    try:
+        with conn:
+            conn.execute("DELETE FROM recommendation_feedback")
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+def classify(item, persona, feedback=None):
     title = item.get("title", "")
     summary = item.get("summary", "")
-    hay = title + " " + summary[:120]
+    hay = (title + " " + summary + " " + (item.get("zh") or "")).casefold()
     care = _terms(persona.get("care", ""))
     ignore = _terms(persona.get("ignore", ""))
-    hit_care = [k for k in care if k in hay]
-    hit_ignore = [k for k in ignore if k in hay]
+    hit_care = [k for k in care if k.casefold() in hay]
+    hit_ignore = [k for k in ignore if k.casefold() in hay]
     score = len(hit_care) - len(hit_ignore)
     try:
         threshold = int(persona.get("min_score", 1))
     except Exception:
         threshold = 1
-    recommended = score >= threshold
+    recommended = score >= (0 if persona.get("strict") and ignore and not care else threshold)
     reasons = []
     # 标记为「全收录」的来源（GitHub / 期刊 / 教育部门等），用户明确表示全部感兴趣，
     # 不受校园关键词筛选影响，直接推荐。
-    if item.get("always_recommend"):
+    strict = persona.get("strict") and (care or ignore)
+    personal = item.get("source_id") in ("manual", "saved_web")
+    if item.get("always_recommend") and (not strict or personal):
         recommended = True
         reasons.append("全收录来源：" + item.get("source_name", ""))
     if hit_care:
@@ -1049,8 +1163,12 @@ def classify(item, persona):
     if not reasons:
         reasons.append("无关键词命中")
     d = dict(item)
+    interest, opened = (feedback or {}).get(d.get("id"), (0, False))
+    d["interest"] = interest
+    d["opened"] = opened
+    d["matched"] = hit_care
     d["score"] = score
-    d["recommended"] = recommended
+    d["recommended"] = recommended and interest != -1
     d["reason"] = " / ".join(reasons)
     return d
 
@@ -1089,40 +1207,38 @@ def _fetch_source(src, max_pages=None):
 
 def fetch_all(enrich=True, max_pages=None):
     sources = [s for s in get_sources() if s.get("enabled", True)]
-    items = get_items(include_content=True)  # 含正文，避免 REPLACE 时清空已存档内容
-    by_id = {it["id"]: it for it in items}
+    conn = _db()
+    try:
+        known = {row[0] for row in conn.execute("SELECT id FROM items")}
+    finally:
+        conn.close()
+    new_items = []
     now = datetime.now().astimezone().isoformat(timespec="seconds")
-    added = 0
     arxiv_pending = []   # 需要补摘要的 arXiv 新条目
     detail_pending = []  # 需要补详情的普通来源新条目
 
-    # 并发抓所有来源的列表页：瓶颈从「11 个来源串行」降到「最慢的那个来源」
+    # 并发抓取已启用来源的列表页。
     source_results = []
     try:
         from concurrent.futures import ThreadPoolExecutor, as_completed
         with ThreadPoolExecutor(max_workers=8) as ex:
-            futures = [ex.submit(_fetch_source, s, max_pages) for s in sources]
+            futures = {ex.submit(_fetch_source, s, max_pages): s for s in sources}
             for f in as_completed(futures):
                 try:
                     source_results.append(f.result())
-                except Exception:
-                    pass
-    except Exception:
-        source_results = [(s, []) for s in sources]
+                except Exception as exc:
+                    source_results.append((futures[f], [], [str(exc)[:160]]))
+    except Exception as exc:
+        source_results = [(s, [], [str(exc)[:160]]) for s in sources]
 
     fetch_errors = []
     for src, found, errs in source_results:
         for e in errs:
             fetch_errors.append(src.get("name", src.get("id", "来源")) + "：" + e)
         for it in found:
-            if it["id"] in by_id:
-                old = by_id[it["id"]]
-                # 保留已抓到的详情和用户数据，不重复抓、不被覆盖
-                for k in ("summary", "content", "attachments", "first_seen",
-                          "starred", "user_note", "zh", "saved", "saved_at"):
-                    if k in old:
-                        it[k] = old.get(k)
+            if it["id"] in known:
                 continue
+            known.add(it["id"])
             it["first_seen"] = now
             it["fetched_at"] = now
             # 全收录来源（期刊/GitHub/教育部门）列表页信息已足够，跳过逐条详情抓取
@@ -1131,8 +1247,7 @@ def fetch_all(enrich=True, max_pages=None):
                     arxiv_pending.append(it)
                 elif not it.get("always_recommend"):
                     detail_pending.append(it)
-            by_id[it["id"]] = it
-            added += 1
+            new_items.append(it)
 
     # 并发补详情：arXiv 摘要 + 普通来源详情，一次并行跑完
     try:
@@ -1150,62 +1265,133 @@ def fetch_all(enrich=True, max_pages=None):
     except Exception:
         pass
 
-    result = list(by_id.values())
-    result.sort(key=lambda x: (x.get("date") or ""), reverse=True)
-    save_items(result)
+    # 抓取可能耗时数分钟。仅插入新条目，避免覆盖同时保存的批注、收藏，或复活已删除的记录。
+    conn = _db()
+    try:
+        with conn:
+            for it in new_items:
+                _upsert(conn, it, insert_only=True)
+        added = conn.total_changes
+        total = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+    finally:
+        conn.close()
     state = load_json(_sp("state.json"), {})
     state["last_fetch"] = now
-    state["total"] = len(result)
+    state["total"] = total
     state["fetch_errors"] = fetch_errors[:30]  # 保留最近一次抓取的失败原因
     save_json(_sp("state.json"), state)
-    return {"added": added, "total": len(result), "last_fetch": now,
+    return {"added": added, "total": total, "last_fetch": now,
             "errors": fetch_errors[:30]}
 
 
 # ---------- 查询接口 ----------
-def query_items(view="recommended", limit=200):
-    persona = get_persona()
-    items = get_items()
-    classified = [classify(it, persona) for it in items]
+def _matches(item, view, source=""):
+    if source and item.get("source_id") != source:
+        return False
     if view == "recommended":
-        classified = [d for d in classified if d["recommended"]]
-    elif view == "filtered":
-        classified = [d for d in classified if not d["recommended"]]
-    elif view == "starred":
-        classified = [d for d in classified if d.get("starred")]
-    elif view == "saved":
-        classified = [d for d in classified if d.get("saved")]
-    classified.sort(key=lambda x: (x.get("date") or ""), reverse=True)
-    return classified[:limit]
+        return item["recommended"]
+    if view == "filtered":
+        return not item["recommended"]
+    if view == "manual":
+        return item.get("source_id") == "manual"
+    return view not in ("starred", "saved") or bool(item.get(view))
+
+
+def query_items(view="recommended", limit=200, source="", offset=0):
+    persona = get_persona()
+    feedback = _feedback()
+    items = [classify(it, persona, feedback) for it in get_items()]
+    rows = [d for d in items if _matches(d, view, source)]
+    rows.sort(key=lambda d: (d.get("date") or (d.get("first_seen") or "")[:10],
+                             d.get("first_seen") or ""), reverse=True)
+    if view == "recommended" and persona.get("smart", True):
+        rows = recommender.rank(items, rows, persona.get("learn_opens", False), _sem_normalize,
+                                space=_db_path())
+    return rows[offset:offset + limit]
+
+
+def opportunity_board(today=None):
+    """主动扫描公开订阅和联网入库内容。原文仅用于解析，不返回笔记和全文。"""
+    persona = get_persona()
+    feedback = _feedback()
+    conn = _db()
+    try:
+        statuses = {r["item_id"]: dict(r) for r in conn.execute("SELECT * FROM opportunities")}
+        rows = conn.execute("""
+            SELECT id, title, date, first_seen, summary, zh, source_id, source_name,
+                url, starred, saved, always_recommend, substr(content,1,6000) AS content
+            FROM items WHERE source_id!='manual' ORDER BY date DESC, first_seen DESC
+        """)
+        items = [classify(dict(row), persona, feedback) for row in rows]
+    finally:
+        conn.close()
+    return opportunities.analyze(items, persona, statuses, today)
+
+
+def update_opportunity(item_id, action, value):
+    """按单个步骤增量更新，勾选时自动跟进；停止跟进保留已完成步骤。"""
+    if not isinstance(item_id, str) or not item_id:
+        return {"ok": False, "error": "缺少条目标识"}
+    if action == "track" and type(value) is bool:
+        sql, params = "UPDATE opportunities SET tracked=? WHERE item_id=?", (int(value), item_id)
+    elif action == "step" and isinstance(value, dict) and type(value.get("index")) is int and \
+            0 <= value["index"] < 3 and type(value.get("checked")) is bool:
+        bit = 1 << value["index"]
+        sql = "UPDATE opportunities SET tracked=1, done=(done & ?) | ? WHERE item_id=?"
+        params = (7 ^ bit, bit if value["checked"] else 0, item_id)
+    else:
+        return {"ok": False, "error": "跟进参数无效"}
+    conn = _db()
+    try:
+        with conn:
+            row = conn.execute("SELECT source_id FROM items WHERE id=?", (item_id,)).fetchone()
+            if not row or row["source_id"] == "manual":
+                return {"ok": False, "error": "没有找到对应文章"}
+            conn.execute("INSERT OR IGNORE INTO opportunities(item_id) VALUES (?)", (item_id,))
+            conn.execute(sql, params)
+            result = conn.execute("SELECT tracked, done FROM opportunities WHERE item_id=?", (item_id,)).fetchone()
+            return {"ok": True, "tracked": bool(result["tracked"]), "done": result["done"]}
+    finally:
+        conn.close()
 
 
 def digest(limit=15):
     persona = get_persona()
-    rec = [d for d in query_items("recommended", limit=limit)]
+    rec = query_items("recommended", limit=limit)
     lines = ["【NOMAD 每日简报】", "关注方向：%s" % (
         "、".join(_terms(persona.get("care", ""))) or "未设置"),
         ""]
+    lines.extend(opportunities.brief(opportunity_board()))
     for i, d in enumerate(rec, 1):
         lines.append("%d. [%s] %s" % (i, d.get("date") or "日期未知", d["title"]))
-        lines.append("   为什么推给你：%s" % d["reason"])
+        lines.append("   推荐理由　%s" % (d.get("why") or d["reason"]))
         lines.append("   来源：%s" % d["source_name"])
-        lines.append("   链接：%s" % d["url"])
+        if d.get("url"):
+            lines.append("   链接：%s" % d["url"])
         if d.get("attachments"):
             lines.append("   附件：%s" % "、".join(d["attachments"]))
         lines.append("")
     state = load_json(_sp("state.json"), {})
-    lines.append("—— 共收录 %d 条，推荐 %d 条；上次更新 %s" % (
-        state.get("total", 0), len(rec), state.get("last_fetch", "未抓取")))
+    lines.append("—— 本次摘录 %d 条推荐，上次更新 %s" % (
+        len(rec), state.get("last_fetch", "尚未更新")))
     return "\n".join(lines)
 
 
 def stats():
     persona = get_persona()
     all_items = get_items()
-    cls = [classify(it, persona) for it in all_items]
+    feedback = _feedback()
+    cls = [classify(it, persona, feedback) for it in all_items]
     state = load_json(_sp("state.json"), {})
     return {
         "total": len(all_items),
+        "manual": sum(d.get("source_id") == "manual" for d in all_items),
+        "feedback": {
+            "likes": sum(d["interest"] == 1 for d in cls),
+            "dislikes": sum(d["interest"] == -1 for d in cls),
+            "opens": sum(d["opened"] for d in cls),
+            "kept": sum((d["starred"] or d["saved"]) and d["source_id"] != "manual" for d in cls),
+        },
         "recommended": sum(1 for d in cls if d["recommended"]),
         "filtered": sum(1 for d in cls if not d["recommended"]),
         "starred": sum(1 for d in all_items if d.get("starred")),
@@ -1244,7 +1430,7 @@ def _snippet(text, tokens, width=110):
     return ("…" if start > 0 else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def search_items(query, view="all", limit=100):
+def search_items(query, view="all", limit=100, source_id="", offset=0):
     """本地全文搜索：标题/摘要/来源/链接加权打分，纯标准库实现。
 
     打分规则：标题命中权重 5，摘要 3，来源 2，链接 1；每个词元命中任一字段即计分，
@@ -1255,6 +1441,7 @@ def search_items(query, view="all", limit=100):
         return {"query": query or "", "count": 0, "items": []}
 
     persona = get_persona()
+    feedback = _feedback()
     scored = []
     for raw in get_items(include_content=True):
         title = (raw.get("title") or "").lower()
@@ -1291,12 +1478,8 @@ def search_items(query, view="all", limit=100):
         if hit_all:
             total += 10  # 全词命中加权
 
-        d = classify(raw, persona)
-        if view == "recommended" and not d["recommended"]:
-            continue
-        if view == "filtered" and d["recommended"]:
-            continue
-        if view == "saved" and not d.get("saved"):
+        d = classify(raw, persona, feedback)
+        if not _matches(d, view, source_id):
             continue
         d["match_score"] = total
         # 片段优先取真正命中的字段，让正文/翻译搜索也能看到上下文
@@ -1310,24 +1493,25 @@ def search_items(query, view="all", limit=100):
                 snippet = _snippet(fld, tokens)
                 break
         d["snippet"] = snippet or _snippet(raw.get("summary") or raw.get("title") or "", tokens)
+        d.pop("content", None)
         scored.append(d)
 
     # 稳定排序：先按日期倒序，再按匹配分倒序 → 分数优先、同分新日期在前
     scored.sort(key=lambda x: (x.get("date") or ""), reverse=True)
     scored.sort(key=lambda x: x["match_score"], reverse=True)
-    scored = scored[:limit]
-    return {"query": query or "", "count": len(scored), "items": scored}
+    return {"query": query or "", "count": len(scored), "items": scored[offset:offset + limit]}
 
 
 # ---------- Tavily 联网搜索（服务端持有密钥，前端不接触） ----------
-TAVILY_KEY_PATH = os.path.join(DATA, "tavily_key.txt")
+
 
 
 def get_tavily_key():
     """读取服务端保存的 Tavily 密钥；未配置返回空串。"""
+    key_path = _sp("tavily_key.txt")
     try:
-        if os.path.exists(TAVILY_KEY_PATH):
-            with open(TAVILY_KEY_PATH, "r", encoding="utf-8") as f:
+        if os.path.exists(key_path):
+            with open(key_path, "r", encoding="utf-8") as f:
                 return f.read().strip()
     except Exception:
         pass
@@ -1336,14 +1520,15 @@ def get_tavily_key():
 
 def set_tavily_key(key):
     """保存/清空 Tavily 密钥。前端只提交布尔状态，实际值留在本机。"""
+    key_path = _sp("tavily_key.txt")
     key = (key or "").strip()
     if key:
-        tmp = TAVILY_KEY_PATH + ".tmp"
+        tmp = key_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(key)
-        os.replace(tmp, TAVILY_KEY_PATH)
-    elif os.path.exists(TAVILY_KEY_PATH):
-        os.remove(TAVILY_KEY_PATH)
+        os.replace(tmp, key_path)
+    elif os.path.exists(key_path):
+        os.remove(key_path)
     return {"ok": True, "configured": bool(key)}
 
 
@@ -1386,13 +1571,16 @@ def export_items(fmt="json", view="all", include_content=False):
     """导出收藏/全部条目为 JSON 或 Markdown，含批注/翻译/推荐理由等用户数据。
     返回 {"text": ..., "filename": ...}，由服务端加下载头返回。"""
     items = query_items(view, limit=10 ** 9)
+    for item in items:
+        for field in ("opened", "interest", "matched", "why"):
+            item.pop(field, None)
     if include_content:
         full = {d["id"]: d for d in get_items(include_content=True)}
         for d in items:
             d["content"] = (full.get(d["id"]) or {}).get("content", "")
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     view_names = {"recommended": "推荐", "filtered": "已过滤",
-                  "starred": "收藏", "saved": "我的数据库", "all": "全部"}
+                  "starred": "收藏", "saved": "资料库", "manual": "我的记录", "all": "全部"}
     label = view_names.get(view, view)
     if fmt == "md":
         text = _export_markdown(items, now, label, include_content)
@@ -1509,9 +1697,8 @@ def _sem_tokens(text):
     return out
 
 
-def _sem_build_index():
+def _sem_build_index(items):
     """构建 TF-IDF 索引（按空间缓存）。返回 (idf, [(item, 归一化向量)...])。"""
-    items = get_items(include_content=True)
     n = len(items)
     if not n:
         return {}, [], items
@@ -1535,21 +1722,22 @@ def _sem_build_index():
     return idf, vecs, items
 
 
-def semantic_search(query, view="all", limit=100):
+def semantic_search(query, view="all", limit=100, source_id="", offset=0):
     """语义检索：TF-IDF 余弦相似度 + 同义词归一。零依赖、纯标准库。"""
     qtokens = _sem_tokens(query)
     if not qtokens:
         return {"query": query or "", "count": 0, "items": [], "engine": "tfidf"}
 
-    # 用数据指纹做缓存 key：条目数 + 正文总长（抓取/编辑后会变）
+    # 缓存包含展示属性，等长编辑、收藏或存入库也需要立即更新。
     probe = get_items(include_content=True)
-    fingerprint = (len(probe), sum(len(d.get("content") or "") + len(d.get("zh") or "")
-                                   + len(d.get("user_note") or "") for d in probe))
+    fingerprint = hashlib.sha256(repr(probe).encode("utf-8")).digest()
     key = _db_path()
     with _SEM_LOCK:
         cached = _SEM_CACHE.get(key)
         if not cached or cached[0] != fingerprint:
-            idf, vecs, items = _sem_build_index()
+            idf, vecs, items = _sem_build_index(probe)
+            if key not in _SEM_CACHE and len(_SEM_CACHE) >= 8:
+                _SEM_CACHE.pop(next(iter(_SEM_CACHE)))
             _SEM_CACHE[key] = (fingerprint, idf, vecs, items)
         else:
             _, idf, vecs, items = cached
@@ -1562,6 +1750,7 @@ def semantic_search(query, view="all", limit=100):
     qvec = {t: v / qnorm for t, v in qvec.items()}
 
     persona = get_persona()
+    feedback = _feedback()
     scored = []
     for d, vec in vecs:
         sim = 0.0
@@ -1570,15 +1759,10 @@ def semantic_search(query, view="all", limit=100):
                 sim += w * vec[t]
         if sim <= 0:
             continue
-        cls = classify(d, persona)
-        if view == "recommended" and not cls["recommended"]:
+        cls = classify(d, persona, feedback)
+        if not _matches(cls, view, source_id):
             continue
-        if view == "filtered" and cls["recommended"]:
-            continue
-        if view == "starred" and not d.get("starred"):
-            continue
-        if view == "saved" and not d.get("saved"):
-            continue
+        cls.pop("content", None)
         cls["match_score"] = round(sim * 100, 1)  # 相似度：0~100
         # 片段取最相关的正文/摘要片段
         fields = [(d.get("summary") or ""), (d.get("zh") or ""),
@@ -1592,7 +1776,8 @@ def semantic_search(query, view="all", limit=100):
                 break
         cls["snippet"] = snippet or _snippet(d.get("summary") or d.get("title") or "", qtokens)
         scored.append(cls)
-    scored.sort(key=lambda x: (-x["match_score"], x.get("date") or ""), reverse=False)
+    scored.sort(key=lambda x: x.get("date") or "", reverse=True)
     scored.sort(key=lambda x: x["match_score"], reverse=True)
     return {"query": query or "", "count": len(scored),
-            "items": scored[:limit], "engine": "tfidf"}
+            "items": scored[offset:offset + limit], "engine": "tfidf"}
+

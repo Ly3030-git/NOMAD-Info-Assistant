@@ -1,0 +1,125 @@
+/* Opportunity discovery */
+.opp-count{font-size:12px;font-weight:650;margin-left:auto;min-width:21px;padding:2px 6px;background:var(--tint);color:var(--accent);border-radius:10px}
+.bottom-nav [data-page=opportunity]{position:relative}
+.bottom-nav .opp-count{position:absolute;left:calc(50% + 6px);top:0;font-size:10px;line-height:15px;min-width:15px;padding:0 3px;background:var(--button);color:white}
+#oppTeaser{display:flex;justify-content:flex-start;gap:13px;text-align:left;width:100%;padding:16px 19px;margin-bottom:16px}
+#oppTeaser:hover,.opp-card:hover{border-color:var(--edge)}
+#oppTeaser i{background:var(--tint);color:var(--accent);padding:10px;border-radius:12px}
+#oppTeaser.urgent i,.opp-time.urgent,.plan-due.urgent{background:var(--warnbg);color:var(--warning)}
+#oppTeaser span{min-width:0}
+#oppTeaser b{font-size:15px}
+#oppTeaser small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px}
+#oppTeaser>svg{color:var(--sub);margin-left:auto}
+.opp-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:4px 0 24px}
+#oppSummary{margin-top:7px}
+.opp-grid{display:grid;align-items:start;grid-template-columns:minmax(0,1fr) 300px;gap:var(--gap)}
+.opp-main{min-width:0}
+.opp-toolbar,.opp-tabs,.opp-actions,.opp-meta,.opp-time,.opp-why,.plan-source,.kind,.opp-chips,.plan-due b{display:flex;align-items:center}
+.opp-toolbar{justify-content:space-between;gap:10px;margin-bottom:18px}
+.opp-tabs{gap:6px}
+.opp-tabs button{font-weight:550;min-height:36px;padding:0 14px;font-size:14px;border-radius:9px;white-space:nowrap;color:var(--sub)}
+.opp-tabs button:hover{color:var(--ink)}
+.opp-tabs [aria-pressed=true]{color:var(--accent);background:var(--tint)}
+#oppCategory{width:auto;max-width:100%;min-height:36px;padding:6px 8px;font-size:13px;color:var(--text)}
+.opp-card{padding:21px 24px 12px;margin-bottom:16px;overflow-wrap:anywhere}
+.opp-meta,.plan-source{gap:12px;font-size:13px;color:var(--sub)}
+.opp-source,.plan-source span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kind,.opp-time{padding:4px 8px;gap:6px;border-radius:7px;white-space:nowrap;flex-shrink:0;font-weight:550}
+.kind{font-size:13px}
+.violet{background:var(--tint);color:var(--accent)}
+.blue{background:#e6f1ff;color:#2864a6}
+.green{background:#dff5ee;color:#16755d}
+.amber{background:var(--warnbg);color:var(--warning)}
+[data-theme=dark] .blue{background:#203651;color:#95c8ff}
+[data-theme=dark] .green{background:#163e36;color:#81d9bf}
+.opp-time{margin-left:auto;background:var(--soft)}
+.opp-card h3{margin:15px 0 9px;font-size:19px}
+#planBody>h3,.opp-card h3 button{text-wrap:balance;overflow-wrap:anywhere}
+.opp-card p,.advice{text-wrap:pretty}
+.opp-card h3 button{text-align:left;line-height:1.5;max-width:100%;overflow-wrap:anywhere}
+.opp-card h3 button:hover{color:var(--accent)}
+.opp-why{gap:6px;font-size:13px;color:var(--accent);overflow-wrap:anywhere}
+.opp-card p,.advice{color:var(--text);line-height:1.8;margin-top:10px}
+.opp-actions{border-top:1px solid var(--line);margin-top:15px;padding-top:10px;gap:22px;font-size:13px}
+.opp-actions button{min-height:34px}
+.track{color:var(--sub)}
+.track[aria-pressed=true],.open-plan,.track:hover{color:var(--accent)}
+.open-plan{font-weight:600;margin-left:auto}
+.progress{color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
+#oppProfile{padding:22px}
+#profileToggle{display:none;color:var(--accent);font-size:13px;font-weight:500}
+#oppProfile h3{font-size:13px;font-weight:550;margin:20px 0 10px;color:var(--sub)}
+.opp-chips{gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.learned{border-bottom:1px solid var(--line)}
+.learned summary{display:flex;align-items:center;min-height:42px;gap:10px;list-style:none}
+.learned summary::-webkit-details-marker{display:none}
+.learned summary span{margin-left:auto;color:var(--sub);font-size:13px}
+.learned summary svg{color:var(--sub)}
+.learned[open] svg{transform:rotate(180deg)}
+#oppProfile p{font-size:13px;line-height:1.75;margin:0 0 12px}
+#oppProfile .profile-foot{margin:20px 0 12px}
+#oppProfile .link{font-size:13px}
+#planModal{width:min(570px,94%)}
+#planBody>h3{font-size:19px;margin:18px 0 7px}
+.plan-source{justify-content:space-between}
+.plan-source a{flex-shrink:0}
+.plan-due{padding:14px;background:var(--soft);border-radius:12px;margin:18px 0}
+.plan-due b{gap:7px}
+.plan-due p{font-size:13px;line-height:1.7;color:inherit;margin-top:6px}
+#planBody .panel-head{margin-top:22px}
+#planBody .panel-head h3{font-size:15px}
+.plan-step{display:flex;align-items:flex-start;gap:10px;padding:12px 0;margin:0;font-weight:400;border-bottom:1px solid var(--line);cursor:pointer}
+.plan-step input[type=checkbox]{flex-shrink:0;margin-top:3px}
+.plan-step span{overflow-wrap:anywhere}
+.plan-step input:checked+span{text-decoration:line-through;color:var(--sub)}
+#planBody .savebar{justify-content:flex-end}
+@media(max-width:1190px){
+  .opp-grid{grid-template-columns:minmax(0,1fr) 254px}
+  .opp-tabs button{padding:0 10px}
+  #oppProfile{padding:17px}
+}
+@media(max-width:1020px){
+  .opp-grid{display:flex;flex-direction:column}
+  .opp-main,#oppProfile{width:100%}
+  #oppProfile{order:-1}
+  #oppProfile .profile-foot{display:none}
+  #profileContent{display:none}
+  #oppProfile.open #profileContent{display:block}
+  #profileToggle{display:inline-flex;min-height:36px}
+  #oppProfile h2{cursor:pointer}
+  #oppProfile{padding:9px 16px}
+}
+@media(max-width:680px){
+  .opp-heading{padding:6px 0 15px;display:grid;grid-template-columns:1fr auto;gap:7px}
+  .opp-heading>div{display:contents}
+  .opp-heading h1{font-size:23px}
+  .opp-heading .outline{font-size:13px;min-height:36px;padding:0 10px}
+  #oppSummary{font-size:13px;grid-area:2 / 1 / 3 / -1;margin-top:0}
+  .opp-card{padding:15px 16px 9px;margin-bottom:12px}
+  .opp-meta{gap:7px}
+  .kind,.opp-time{font-size:12px;padding:4px 6px;gap:4px}
+  .opp-source{font-size:12px}
+  .opp-card h3{font-size:17px;margin-top:12px}
+  .opp-actions{gap:10px}
+  .opp-tabs{gap:2px;justify-content:space-between;flex:1}
+  .opp-tabs button{font-size:13px;padding:0 6px}
+  .opp-toolbar{gap:6px;margin:2px 0 14px}
+  #oppCategory{font-size:12px;padding:5px 4px}
+  #oppTeaser{padding:12px 14px;margin-bottom:10px;gap:10px}
+  #oppTeaser b{font-size:14px}
+  #oppTeaser small{font-size:12px}
+  .plan-source{font-size:12px}
+  #planBody>h3{font-size:17px}
+}
+@media(max-width:389px){
+  .opp-tabs button{padding:0 4px;font-size:12px}
+  .opp-actions button{gap:4px}
+  .opp-actions{font-size:12px}
+  .opp-time svg{display:none}
+}
+@media(max-width:344px){
+  .opp-tabs button{padding:0 3px}
+  .opp-toolbar{gap:2px}
+  #oppCategory{width:72px;font-size:11px;padding-left:2px;padding-right:0}
+  .opp-card{padding-inline:12px}
+}

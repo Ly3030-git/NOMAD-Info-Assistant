@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """NOMAD 本地服务端：给桌面界面提供 HTTP API，并托管界面页面。
-仅监听本机 127.0.0.1，不对外网开放。
+默认监听本机 127.0.0.1。配置 HOST、PORT 后可更改监听范围。
 """
 import os
 import json
@@ -21,8 +21,8 @@ PORT = int(os.environ.get("PORT", "8731"))
 DEFAULT_HOST = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
 HOST = os.environ.get("HOST", DEFAULT_HOST)
 
-# 本机写操作鉴权 token：进程启动时生成，仅注入到本机返回的页面中。
-# 局域网访问者拿不到 token，无法调用写接口；同源页面自动携带。
+# 本机写操作鉴权 token：进程启动时生成，注入本站的 HTML。
+# 同源页面自动携带。该令牌不区分登录用户。
 WRITE_TOKEN = secrets.token_urlsafe(24)
 
 # 仅这些来源被允许执行写操作（防止 DNS rebinding / 跨站表单提交）。
@@ -101,12 +101,16 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         path = u.path
+        if "sid" in q and not core.safe_sid(q["sid"][0]):
+            return self._send(400, {"error": "空间码无效"})
         self._apply_space(q)
 
         if path in ("/", "/index.html"):
             return self._send(200, self._page(), "text/html; charset=utf-8")
         if path == "/api/stats":
             return self._send(200, core.stats())
+        if path == "/api/opportunities":
+            return self._send(200, core.opportunity_board())
         if path == "/api/fetch/status":
             sid = q.get("sid", [""])[0]
             with _FETCH_LOCK:
@@ -116,10 +120,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, core.get_persona())
         if path == "/api/sources":
             return self._send(200, core.get_sources())
+        if path in ("/api/items", "/api/search", "/api/semantic-search"):
+            try:
+                limit = max(1, int(q.get("limit", ["200" if path == "/api/items" else "100"])[0]))
+                offset = max(0, int(q.get("offset", ["0"])[0]))
+            except ValueError:
+                return self._send(400, {"error": "分页参数不正确"})
+            source = q.get("source", [""])[0]
         if path == "/api/items":
             view = q.get("view", ["recommended"])[0]
-            limit = int(q.get("limit", ["200"])[0])
-            return self._send(200, core.query_items(view, limit))
+            return self._send(200, core.query_items(view, limit, source, offset))
         if path == "/api/item":
             iid = q.get("id", [""])[0]
             return self._send(200, core.get_item(iid) or {})
@@ -128,13 +138,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/search":
             query = q.get("q", [""])[0]
             view = q.get("view", ["all"])[0]
-            limit = int(q.get("limit", ["100"])[0])
-            return self._send(200, core.search_items(query, view, limit))
+            return self._send(200, core.search_items(query, view, limit, source, offset))
         if path == "/api/semantic-search":
             query = q.get("q", [""])[0]
             view = q.get("view", ["all"])[0]
-            limit = int(q.get("limit", ["100"])[0])
-            return self._send(200, core.semantic_search(query, view, limit))
+            return self._send(200, core.semantic_search(query, view, limit, source, offset))
         if path == "/api/export":
             fmt = q.get("format", ["json"])[0]
             view = q.get("view", ["all"])[0]
@@ -142,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 res = core.export_items(fmt, view, inc)
             except Exception as e:
-                return self._send(200, {"error": repr(e)})
+                return self._send(500, {"error": "导出失败"})
             fname = res["filename"]
             ctype = ("text/markdown; charset=utf-8" if fmt == "md"
                      else "application/json; charset=utf-8")
@@ -158,12 +166,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/cloud-config":
             try:
                 with open(os.path.join(BASE, "cloud_config.json"), "r", encoding="utf-8") as f:
-                    return self._send(200, json.load(f))
+                    cfg = json.load(f)
+                    return self._send(200, {k: cfg.get(k) for k in ("endpoint", "publishableKey")})
             except Exception:
                 return self._send(200, {})
         if path == "/manifest.json":
             return self._manifest(q)
-        if path in ("/icon.svg", "/icon-192.png", "/icon-512.png", "/sw.js"):
+        if path in ("/icon.svg", "/icon-192.png", "/icon-512.png", "/sw.js",
+                    "/dawn.webp", "/app.css", "/app.js", "/assistant.js", "/icons.js",
+                    "/opportunities.js", "/opportunities.css"):
             return self._static(path)
         if path == "/.well-known/assetlinks.json":
             return self._assetlinks()
@@ -190,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
         "/api/source/add", "/api/source/remove", "/api/tavily-key",
         "/api/tavily-search", "/api/ask-result/add", "/api/ask-result/remove",
         "/api/item/update", "/api/zh/save", "/api/library/save",
+        "/api/recommend/feedback", "/api/recommend/clear", "/api/recommend/settings",
+        "/api/opportunities/update",
         "/api/note/add", "/api/note/update", "/api/note/delete",
     }
 
@@ -197,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         path = u.path
+        if "sid" in q and not core.safe_sid(q["sid"][0]):
+            return self._send(400, {"error": "空间码无效"})
         self._apply_space(q)
 
         if path in self.WRITE_ROUTES and not self._authorized():
@@ -204,6 +219,9 @@ class Handler(BaseHTTPRequestHandler):
 
         body = self._body()
 
+        if path == "/api/opportunities/update":
+            return self._send(200, core.update_opportunity(
+                body.get("id"), body.get("action"), body.get("value")))
         if path == "/api/persona":
             return self._send(200, core.save_persona(body))
         if path == "/api/sources":
@@ -236,6 +254,17 @@ class Handler(BaseHTTPRequestHandler):
                 body.get("name", ""), body.get("url", ""), body.get("pages", 1)))
         if path == "/api/source/remove":
             return self._send(200, core.remove_source(body.get("id", "")))
+        if path == "/api/recommend/feedback":
+            return self._send(200, core.record_feedback(body.get("id", ""), body.get("action")))
+        if path == "/api/recommend/clear":
+            if body.get("confirm") is not True:
+                return self._send(400, {"error": "请先确认清空反馈"})
+            return self._send(200, core.clear_feedback())
+        if path == "/api/recommend/settings":
+            if any(type(body.get(key)) is not bool for key in ("smart", "learn_opens")):
+                return self._send(400, {"error": "推荐设置无效"})
+            settings = dict(core.get_persona(), smart=body["smart"], learn_opens=body["learn_opens"])
+            return self._send(200, core.save_persona(settings))
         if path == "/api/item/update":
             return self._send(200, core.update_item_field(
                 body.get("id", ""), body.get("updates") or {}))
@@ -251,7 +280,8 @@ class Handler(BaseHTTPRequestHandler):
                 body.get("url", "")))
         if path == "/api/note/update":
             return self._send(200, core.update_note(
-                body.get("id", ""), body.get("title", ""), body.get("content", "")))
+                body.get("id", ""), body.get("title", ""), body.get("content", ""),
+                body.get("source_name"), body.get("date")))
         if path == "/api/note/delete":
             return self._send(200, core.delete_note(body.get("id", "")))
         if path == "/api/zh/save":
@@ -307,6 +337,8 @@ class Handler(BaseHTTPRequestHandler):
             ".json": "application/manifest+json; charset=utf-8",
             ".svg": "image/svg+xml",
             ".png": "image/png",
+            ".webp": "image/webp",
+            ".css": "text/css; charset=utf-8",
             ".js": "application/javascript; charset=utf-8",
         }.get(os.path.splitext(name)[1], "application/octet-stream")
         with open(p, "rb") as f:
@@ -314,6 +346,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(body)
 

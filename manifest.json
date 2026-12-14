@@ -1,14 +1,14 @@
 {
   "name": "NOMAD · 我的信息助手",
   "short_name": "NOMAD",
-  "description": "抓取信息，按你的人设筛选，只把有用的推给你",
+  "description": "汇集订阅，按关注词筛选，收藏文章和个人笔记",
   "id": "/?sharecode=__SC__",
   "start_url": "/?sharecode=__SC__",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f5f6f8",
-  "theme_color": "#2f6fed",
+  "background_color": "#f6f7fb",
+  "theme_color": "#ffffff",
   "categories": ["education", "productivity", "news"],
   "icons": [
     {

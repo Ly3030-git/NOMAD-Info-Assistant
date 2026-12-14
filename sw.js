@@ -1,32 +1,24 @@
-const CACHE = 'nomad-v5-app';
-// manifest 含按访问者注入的空间码，必须每次走网络，不能预缓存或离线命中
-const CORE = ['/icon.svg', '/icon-192.png', '/icon-512.png'];
-
-self.addEventListener('install', e => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE).catch(()=>{})));
+// Only static, same-origin assets belong here. HTML includes a per-process token.
+const CACHE='nomad-v8-opportunities';
+const ASSETS=['/icon.svg','/icon-192.png','/icon-512.png','/app.css','/icons.js','/app.js','/assistant.js','/opportunities.js','/opportunities.css','/dawn.webp'];
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil(caches.keys().then(keys=>Promise.all(
+    keys.filter(k=>k.startsWith('nomad-')&&k!==CACHE).map(k=>caches.delete(k))
+  )).then(()=>self.clients.claim()));
+});
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  const url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==location.origin||url.search||!ASSETS.includes(url.pathname)) return;
+  event.respondWith(fetch(request).then(response=>{
+    if(response.ok){
+      const copy=response.clone();
+      caches.open(CACHE).then(cache=>cache.put(request,copy)).catch(()=>{});
+    }
+    return response;
+  }).catch(()=>caches.match(request)));
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys => Promise.all(
-      keys.filter(k => k !== CACHE).map(k => caches.delete(k))
-    )).then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  const url = new URL(e.request.url);
-  // API、manifest 和 HTML 页面都不缓存：
-  // 页面含每次启动变化的鉴权 token；manifest 含按访问者注入的空间码——都必须走网络取最新版
-  if (url.pathname.startsWith('/api/') || url.pathname === '/manifest.json') return;
-  if (e.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') return;
-  e.respondWith(
-    fetch(e.request).then(resp => {
-      const copy = resp.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy).catch(()=>{}));
-      return resp;
-    }).catch(() => caches.match(e.request))
-  );
-});
