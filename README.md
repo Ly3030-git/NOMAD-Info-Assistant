@@ -4,6 +4,66 @@ NOMAD 汇集网站、RSS 和 Atom 订阅，结合个人偏好筛选内容。可�
 
 **本次交付为机会发现版源码。** 手机可使用新版网页。随附的 `NOMAD.apk` 是原版，仍连接原线上站点。此次没有上线或编译新 APK。
 
+> ### ⬇️ 只想装到手机上？直接下载 APK
+> **不要点 Code → Download ZIP**（那是源码包，会下载一堆代码文件）。
+> 在本仓库文件列表里点 **`NOMAD.apk`** → 进入文件详情页 → 点 **Download raw file**（或点 Raw 后另存为），拿到的就是一个 15KB 的裸 APK，传到手机点开即可安装。详见下方[「② 直接安装 APK」](#-直接安装-apk安卓)。
+
+## 📱 手机上怎么用（三种方式）
+
+NOMAD 的前端是响应式网页，手机、平板、桌面都能用。要在手机上获得接近原生 App 的体验，有三种方式，按省事程度排列：
+
+| 方式 | 适合谁 | 是否需要装东西 | 全屏无地址栏 | 数据是否独立 |
+|---|---|---|---|---|
+| **① 添加到主屏幕（PWA）** | 绝大多数人，最省事 | 不装 App，浏览器菜单点一下 | ✅ | ✅ 每人独立 |
+| **② 直接装预编译 APK** | 想要真正 App 图标、安卓用户 | 装一个 15KB 的 APK | ✅ | ✅ 每人独立 |
+| **③ 自己构建 APK** | 想用自己的服务器 / 改地址 | 装 + 自己打包 | ✅ | ✅ 每人独立 |
+
+> **数据隔离是怎么做到的？** 每个设备/浏览器首次打开时，会在**本机**生成一个随机空间码（`sid`，存在 localStorage）。之后所有读写都带上它，服务端把数据存进各自独立的目录（`data/spaces/<sid>/`）。所以哪怕大家用的是同一个网址、同一个 APK，看到的数据也是完全分开的，谁也看不到谁的。想换设备找回自己的数据，用「我的」页复制的专属链接即可。
+
+### ① 添加到主屏幕（推荐，零安装）
+
+用手机浏览器打开部署好的网址 → 浏览器菜单里选「添加到主屏幕」/「安装应用」→ 桌面就多一个图标，点开全屏使用，没有地址栏。iOS Safari 和安卓 Chrome / Edge 都支持。
+
+如果你只是想先体验，用这个公共演示入口即可（数据依然是按设备独立的）：
+
+```
+https://nomad-info-assistant.app.workbuddy.host/?sharecode=PAJSWASKS5
+```
+
+### ② 直接安装 APK（安卓）
+
+仓库根目录提供了预编译的 [`NOMAD.apk`](NOMAD.apk)（约 15KB，一个全屏 WebView 外壳）。下载到手机直接安装，就有真正的 App 图标，打开全屏、无地址栏。
+
+**怎么下载这个 APK（重要）：**
+
+1. 打开本仓库页面，在文件列表里点 **`NOMAD.apk`**。
+2. 进入文件详情页后，点右上角的 **Download raw file**（或点 **Raw** 后在页面里另存为）。
+3. 得到的就是单独的 APK 文件，传到手机点开安装即可。
+
+> ⚠️ **不要点绿色的 Code → Download ZIP**：那会把整个仓库源码打包下载，里面是一大堆代码文件，不是能装的 APK。
+
+- 它默认打开的就是上面的公共入口，**装完即用**，不需要你配置服务器。
+- 每个安装者首次打开都会生成自己的空间码，**数据各自独立**。
+- 抓取、搜索、收藏、录入等功能与网页版完全一致。
+- 安装时手机若提示"未知来源应用"，选择允许即可（APK 为自行编译签名，未上架应用商店）。
+
+> 说明：APK 只是个"外壳"，页面和数据在服务端；它需要联网才能加载。如果你希望完全自主可控（自己的域名、自己的服务器），用方式 ③。
+
+### ③ 自己构建 APK（可改服务器地址）
+
+安卓工程源码在 [`NOMAD-android-github/android/`](NOMAD-android-github/android/) 目录，是一个极简的 WebView 壳（只有一个 `MainActivity.java`）。想改成自己的服务器：
+
+1. 打开 `NOMAD-android-github/NOMAD-android-github/android/app/src/main/java/com/nomad/app/MainActivity.java`，把顶部 `HOME_URL` 和 `APP_HOST` 改成你自己的地址/域名。
+2. 本地构建（需要 Android SDK + JDK 17 + Gradle 8.7）：
+
+   ```bash
+   cd NOMAD-android-github/android
+   gradle assembleDebug
+   # 产物：app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+3. 若想用 GitHub Actions 自动构建：把仓库根目录的 `build-apk.yml` 移动到 `.github/workflows/build-apk.yml`，并将其中的 `working-directory` 与产物路径改为上面的实际目录，然后 fork 后手动触发 `Build NOMAD APK` 工作流（或打一个 `v*` 标签）。不做这一步也不影响使用——直接用预编译的 `NOMAD.apk` 即可。
+
 ## 本地启动
 
 1. 解压完整项目，保留目录结构。建议使用 Python 3.12，代码面向 Python 3.8 及以上。
