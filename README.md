@@ -38,18 +38,18 @@ https://nomad-info-assistant.app.workbuddy.host/?sharecode=PAJSWASKS5
 
 ### ③ 自己构建 APK（可改服务器地址）
 
-安卓工程源码在 [`android/`](android/) 目录，是一个极简的 WebView 壳（只有一个 `MainActivity.java`）。想改成自己的服务器：
+安卓工程源码在 [`NOMAD-android-github/android/`](NOMAD-android-github/android/) 目录，是一个极简的 WebView 壳（只有一个 `MainActivity.java`）。想改成自己的服务器：
 
-1. 打开 `android/app/src/main/java/com/nomad/app/MainActivity.java`，把顶部 `HOME_URL` 和 `APP_HOST` 改成你自己的地址/域名。
+1. 打开 `NOMAD-android-github/android/app/src/main/java/com/nomad/app/MainActivity.java`，把顶部 `HOME_URL` 和 `APP_HOST` 改成你自己的地址/域名。
 2. 本地构建（需要 Android SDK + JDK 17 + Gradle 8.7）：
 
    ```bash
-   cd android
+   cd NOMAD-android-github/android
    gradle assembleDebug
    # 产物：app/build/outputs/apk/debug/app-debug.apk
    ```
 
-3. 或者用 GitHub Actions：把本仓库 fork 到自己账号，改好地址后**手动触发**仓库里的 `Build NOMAD APK` 工作流（或打一个 `v*` 标签），构建好的 APK 会在该次运行的 Artifacts 里下载，无需在本机装 Android 环境。
+3. 若想用 GitHub Actions 自动构建：把仓库根目录的 `build-apk.yml` 移动到 `.github/workflows/build-apk.yml`，并将其中的 `working-directory` 与产物路径改为上面的实际目录，然后 fork 后手动触发 `Build NOMAD APK` 工作流（或打一个 `v*` 标签）。不做这一步也不影响使用——直接用预编译的 `NOMAD.apk` 即可。
 
 ## 界面预览
 
@@ -106,9 +106,9 @@ python server.py
 ├── manifest.json           # PWA 清单（分享码动态注入）
 ├── update.py               # 无界面增量抓取，供定时任务调用
 ├── NOMAD.apk               # 预编译安卓 APK（全屏 WebView 外壳，开箱即用）
-├── android/                # 安卓工程源码（可改地址自行构建）
-│   └── app/src/main/java/com/nomad/app/MainActivity.java  # 入口地址在这里改
-├── .github/workflows/      # GitHub Actions：手动/打标签自动构建 APK
+├── NOMAD-android-github/   # 安卓工程源码（可改地址自行构建）
+│   └── android/app/src/main/java/com/nomad/app/MainActivity.java  # 入口地址在这里改
+├── build-apk.yml           # APK 自动构建工作流（放到 .github/workflows/ 后生效）
 ├── make_assetlinks.py      # 从你的 APK 生成 TWA 域名验证文件（可选）
 ├── icon-*.png / icon.svg   # PWA 图标
 ├── screenshot.png          # README 桌面端截图
@@ -171,7 +171,7 @@ HOST=0.0.0.0 PORT=8731 EXTRA_ORIGINS=https://your-domain.example python server.p
 
 ## 常见问题
 
-- **手机上怎么用？** 三种方式见文首「手机上怎么用」：最省事是浏览器「添加到主屏幕」；想要 App 图标就装 `NOMAD.apk`；要用自己的服务器就改 `android/` 里的地址自行构建。
+- **手机上怎么用？** 三种方式见文首「手机上怎么用」：最省事是浏览器「添加到主屏幕」；想要 App 图标就装 `NOMAD.apk`；要用自己的服务器就改 `NOMAD-android-github/android/` 里的地址自行构建。
 - **APK 装了会不会和别人共用数据？** 不会。每个安装者首次打开都会生成自己的空间码，数据完全隔离，就像每人单独装了一份。
 - **APK 为什么要联网？** 它是 WebView 外壳，页面和数据在服务端；断网时打不开内容，但纯网页版本地运行时离线搜索仍可用。
 - **启动后抓取不到内容？** 部分站点有反爬或需要联网，抓取失败不影响本地搜索与手动录入功能；可在「来源管理」里停用相应来源。
