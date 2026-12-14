@@ -1,0 +1,5 @@
+{
+  "_说明": "可选功能：云端大模型问答。复制本文件为 cloud_config.json 并填入你自己的值。不要提交填好密钥的 cloud_config.json（已被 .gitignore 忽略）。不使用云端问询可忽略本文件。",
+  "endpoint": "https://你的-cloud-服务地址",
+  "publishableKey": "你的-publishable-key"
+}

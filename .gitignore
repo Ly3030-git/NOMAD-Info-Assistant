@@ -1,0 +1,30 @@
+# ===== 运行时数据（个人所有，绝不入库）=====
+data/
+
+# ===== 密钥与本地配置 =====
+ask_key.txt
+cloud_config.json
+assetlinks.json
+
+# ===== 抓取快照 / 临时文件 =====
+*_snapshot.html
+info_home.html
+tzgg.html
+*.log
+server.log
+
+# ===== Python 缓存 =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ===== 生成器产物 / 备份 =====
+*.bak
+*_backup*/
+nomad_backup_*
+
+# ===== 编辑器 / 系统文件 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
