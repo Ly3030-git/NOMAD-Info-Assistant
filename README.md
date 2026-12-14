@@ -2,7 +2,7 @@
 
 NOMAD 汇集网站、RSS 和 Atom 订阅，结合个人偏好筛选内容。可以在一个空间里检索、标注、收藏、保存网页和记录想法。后端使用 Python 标准库，前端使用原生 HTML、CSS 和 JavaScript，无需安装前端依赖或执行构建。
 
-**本次交付为机会发现版源码。** 手机可使用新版网页。随附的 `NOMAD.apk` 是原版，仍连接原线上站点。此次没有上线或编译新 APK。
+**本次交付为信息助手版源码。** 手机可使用新版网页。随附的 `NOMAD.apk` 是原版，仍连接原线上站点。此次没有上线或编译新 APK。
 
 > ### ⬇️ 只想装到手机上？直接下载 APK
 > **不要点 Code → Download ZIP**（那是源码包，会下载一堆代码文件）。
@@ -98,12 +98,12 @@ https://nomad-info-assistant.app.workbuddy.host/?sharecode=PAJSWASKS5
 
 推荐算法在当前 NOMAD 服务上计算，不需要 AI 密钥和第三方依赖。反馈按空间存到 SQLite 中，手动记录、批注和正文不用于学习。普通 JSON / Markdown 导出不含打开标记和喜欢、隐藏记录。智能晨报只有在你主动使用时才向配置的模型发送排名靠前的候选内容。
 
-## 机会发现
+## 信息助手
 
 [桌面预览](screenshot-opportunities.png) · [手机预览](screenshot-opportunities-mobile.png) · [兴趣画像](screenshot-profile.png) · [行动建议](screenshot-plan.png)
 
 1. 在「个人设置」填写专业、关注词和「希望发现的机会」。例如写「算法实习，科研助理」。在「信息源管理」里添加学校、学院或实验室的公开公告页，先试抓确认能读到公告标题和正文。
-2. 点击「立即更新」。打开 NOMAD、更新来源或调整偏好后，系统会在当前空间中查找竞赛、实习、科研和奖助通知。手机点底部「机会」，桌面点「机会发现」。没有相关公告时不会生成示例机会。
+2. 点击「立即更新」。打开 NOMAD、更新来源或调整偏好后，系统会在当前空间中查找竞赛、实习、科研和奖助通知。手机点底部「信息助手」，桌面点「信息助手」。没有相关公告时不会生成示例机会。
 3. 选「与我相关」了解哪些机会匹配目标、专业或兴趣。在「兴趣画像」里展开主题可以查看参考文章。自动标签覆盖部分常见领域，可用关注词补足。关闭智能排序后停用自动推断。
 4. 在「行动建议」查看原文依据、准备步骤和提交建议。勾选会自动加入跟进，取消跟进保留进度。全部完成后移到「已结束」，仍在有效期内时取消勾选即可恢复。进度按空间保存，完整备份请保留 `data/`。
 5. 三天内截止的待办会在首页和导航栏提示。每日简报列出最多三条机会和下一步。明确截止日可以导出 `.ics` 文件，需自行导入日历。离截止日超过一天时，文件包含提前一天提醒，是否通知取决于日历应用。手机网页没有添加后台推送。
@@ -147,8 +147,8 @@ python update.py --space 你的空间码
 - 当前设计适合本地个人使用。该实例没有用户登录和逐用户授权。主空间可通过 `owner` 访问。写入令牌会随页面下发，不能用于鉴别用户。公网多人使用前，建议先补齐身份验证、按用户授权、抓取网络访问限制和调用限额。
 - 默认服务监听 `127.0.0.1:8731`。原有部署参数 `HOST`、`PORT` 和 `EXTRA_ORIGINS` 仍可用。仅设置 `PORT` 时按旧逻辑监听所有网卡，个人环境请明确设置 `HOST=127.0.0.1`。远程站点需要设置对应的 `EXTRA_ORIGINS`。
 - **PWA** 可以在部署新版的 HTTPS 站点上选择「添加到主屏幕」。Service Worker 只缓存静态资源，页面、空间数据和 API 仍需要后端在线。
-- **安卓**。随包 [NOMAD.apk](NOMAD.apk) 是原有 WebView 壳，仍打开原来的远程站点。这个包没有发布到远程域名，也没有重新编译 APK。若要改用自己的服务器，请先部署新版，再修改 [MainActivity.java](NOMAD-android-github/android/app/src/main/java/com/nomad/app/MainActivity.java) 中的 `HOME_URL` 和 `APP_HOST`。构建方式见 [构建工作流](build-apk.yml)，或在 `NOMAD-android-github/android/` 目录运行 `gradle assembleDebug`。
-- **在有工具的电脑上打包**。参照项目工作流准备 JDK 17、Android SDK 34、Build Tools 34.0.0 和 Gradle 8.7。先确认手机浏览器能访问部署了新版前后端的 HTTPS 地址。若复用原域名，更新站点即可让原外壳加载新版。若换用其他域名，调整上面的两个常量与服务端 `EXTRA_ORIGINS`，在项目根目录依次执行 `cd NOMAD-android-github/android` 和 `gradle assembleDebug`。调试包在 `NOMAD-android-github/android/app/build/outputs/apk/debug/app-debug.apk`。仅编译外壳不会把 Python 后端放进手机。
+- **安卓**。随包 [NOMAD.apk](NOMAD.apk) 是原有 WebView 壳，仍打开原来的远程站点。这个包没有发布到远程域名，也没有重新编译 APK。若要改用自己的服务器，请先部署新版，再修改 [MainActivity.java](android/app/src/main/java/com/nomad/app/MainActivity.java) 中的 `HOME_URL` 和 `APP_HOST`。构建方式见 [构建工作流](.github/workflows/build-apk.yml)，或在 `android/` 目录运行 `gradle assembleDebug`。
+- **在有工具的电脑上打包**。参照项目工作流准备 JDK 17、Android SDK 34、Build Tools 34.0.0 和 Gradle 8.7。先确认手机浏览器能访问部署了新版前后端的 HTTPS 地址。若复用原域名，更新站点即可让原外壳加载新版。若换用其他域名，调整上面的两个常量与服务端 `EXTRA_ORIGINS`，在项目根目录依次执行 `cd android` 和 `gradle assembleDebug`。调试包在 `android/app/build/outputs/apk/debug/app-debug.apk`。仅编译外壳不会把 Python 后端放进手机。
 - 可选的 Android 站点关联文件可用 `python make_assetlinks.py your-app.apk com.example.package` 生成。服务器从 `/.well-known/assetlinks.json` 提供该文件。
 
 ## 维护

@@ -91,7 +91,7 @@ function toggleTheme(){
   theme();
 }
 
-const pages={feed:'信息流',opportunity:'机会发现',starred:'我的收藏',saved:'资料库',manual:'我的记录',ask:'智能问询',digest:'每日简报',persona:'个人设置',source:'信息源管理',export:'数据导出'};
+const pages={feed:'信息流',opportunity:'信息助手',starred:'我的收藏',saved:'资料库',manual:'我的记录',ask:'智能问询',digest:'每日简报',persona:'个人设置',source:'信息源管理',export:'数据导出'};
 const isReader=()=>['feed','starred','saved','manual'].includes(page);
 const view=()=>page==='feed'?feedView:page;
 let page='feed',feedView='recommended',query='',source='',semanticMode=false;

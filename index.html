@@ -46,7 +46,7 @@ try { document.documentElement.dataset.theme=localStorage.getItem('nomad_theme')
   <nav aria-label="主导航">
     <div class="section-name">发现</div>
     <button data-page="feed" data-icon="compass">信息流</button>
-    <button data-page="opportunity" data-icon="target">机会发现<span class="opp-count" hidden></span></button>
+    <button data-page="opportunity" data-icon="target">信息助手<span class="opp-count" hidden></span></button>
     <button data-page="digest" data-icon="paper">每日简报</button>
     <button data-page="ask" data-icon="spark">智能问询</button>
     <div class="section-name">我的空间</div>
@@ -122,7 +122,7 @@ try { document.documentElement.dataset.theme=localStorage.getItem('nomad_theme')
     </section>
     <section id="opportunity" hidden>
       <div class="opp-heading">
-        <div><h1>机会发现</h1><p id="oppSummary" aria-live="polite">正在梳理已收录的信息…</p></div>
+        <div><h1>信息助手</h1><p id="oppSummary" aria-live="polite">正在梳理已收录的信息…</p></div>
         <button class="outline" data-icon="globe" onclick="searchOpportunities()">联网找机会</button>
       </div>
       <div class="opp-grid">
@@ -262,7 +262,7 @@ try { document.documentElement.dataset.theme=localStorage.getItem('nomad_theme')
 </div>
 <nav class="bottom-nav" aria-label="底部导航">
   <button data-page="feed" data-icon="compass">信息流</button>
-  <button data-page="opportunity" data-icon="target">机会<span class="opp-count" hidden></span></button>
+  <button data-page="opportunity" data-icon="target">信息助手<span class="opp-count" hidden></span></button>
   <button data-page="digest" data-icon="paper">简报</button>
   <button data-page="ask" data-icon="spark">问询</button>
   <button data-page="saved" data-icon="library">资料库</button>
