@@ -53,7 +53,7 @@ https://nomad-info-assistant.app.workbuddy.host/?sharecode=PAJSWASKS5
 
 安卓工程源码在 [`NOMAD-android-github/android/`](NOMAD-android-github/android/) 目录，是一个极简的 WebView 壳（只有一个 `MainActivity.java`）。想改成自己的服务器：
 
-1. 打开 `NOMAD-android-github/NOMAD-android-github/android/app/src/main/java/com/nomad/app/MainActivity.java`，把顶部 `HOME_URL` 和 `APP_HOST` 改成你自己的地址/域名。
+1. 打开 `NOMAD-android-github/android/app/src/main/java/com/nomad/app/MainActivity.java`，把顶部 `HOME_URL` 和 `APP_HOST` 改成你自己的地址/域名。
 2. 本地构建（需要 Android SDK + JDK 17 + Gradle 8.7）：
 
    ```bash
